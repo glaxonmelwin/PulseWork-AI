@@ -7,6 +7,7 @@ import {
   LockKeyhole,
   Mail,
   UserRound,
+  BriefcaseBusiness,
   Eye,
   EyeOff,
   ArrowRight,
@@ -27,6 +28,7 @@ export default function Auth() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [message, setMessage] = useState("");
+  const [selectedRole, setSelectedRole] = useState("employee");
 
   const isRegister = mode === "register";
 
@@ -61,6 +63,7 @@ export default function Auth() {
   const changeMode = (nextMode) => {
     setMode(nextMode);
     setMessage("");
+    setSelectedRole("employee");
     setShowPassword(false);
     setShowConfirm(false);
     reset();
@@ -73,12 +76,13 @@ export default function Auth() {
   };
 
   // FORM SUBMISSION
-  const onSubmit = (data) => {
+  const onSubmit = async (data) => {
     setMessage("");
 
     // =========================
     // REGISTRATION
     // =========================
+
     if (isRegister) {
       if (!passwordRules.every((rule) => rule.test(data.password))) {
         setMessage("Please complete all password requirements.");
@@ -90,30 +94,46 @@ export default function Auth() {
         return;
       }
 
-      const users = JSON.parse(localStorage.getItem("pulseworkUsers") || "[]");
+      try {
+        const response = await fetch(
+          "http://localhost:5000/api/users/register",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              name: data.name.trim(),
+              email: data.email.trim().toLowerCase(),
+              password: data.password,
+              role: selectedRole,
+            }),
+          },
+        );
 
-      const email = data.email.trim().toLowerCase();
+        const result = await response.json();
 
-      if (users.some((user) => user.email.toLowerCase() === email)) {
-        setMessage("An account with this email already exists.");
-        return;
+        if (!response.ok) {
+          setMessage(result.message || "Registration failed.");
+          return;
+        }
+
+        setMessage("Registration successful!");
+
+        // AUTOMATIC LOGIN AFTER REGISTRATION
+        sessionStorage.setItem("pulseworkLoggedIn", "true");
+        sessionStorage.setItem("pulseworkUser", result.user.email);
+        sessionStorage.setItem("pulseworkRole", result.user.role);
+
+        reset();
+
+        navigate(
+          result.user.role === "manager" ? "/dashboard" : "/employee-dashboard",
+        );
+      } catch (error) {
+        console.error("Registration error:", error);
+        setMessage("Cannot connect to the backend. Please try again.");
       }
-
-      users.push({
-        name: data.name.trim(),
-        email,
-        password: data.password,
-        role: "employee",
-      });
-
-      localStorage.setItem("pulseworkUsers", JSON.stringify(users));
-
-      // AUTOMATIC LOGIN AFTER REGISTRATION
-      sessionStorage.setItem("pulseworkLoggedIn", "true");
-      sessionStorage.setItem("pulseworkUser", email);
-      sessionStorage.setItem("pulseworkRole", "employee");
-
-      navigate("/dashboard");
 
       return;
     }
@@ -140,18 +160,31 @@ export default function Auth() {
       return;
     }
 
+    // GET THE ROLE CONNECTED TO THE ACCOUNT
+    // Older registered accounts without a role are treated as employees.
+    const accountRole = managerLogin ? "manager" : user.role || "employee";
+
+    // CHECK WHETHER THE SELECTED ROLE MATCHES THE ACCOUNT ROLE
+    if (accountRole !== selectedRole) {
+      setMessage(
+        `This account is registered as ${accountRole}. Please select ${accountRole} to continue.`,
+      );
+      return;
+    }
+
     // SAVE LOGIN INFORMATION
     sessionStorage.setItem("pulseworkLoggedIn", "true");
     sessionStorage.setItem("pulseworkUser", email);
-    sessionStorage.setItem(
-      "pulseworkRole",
-      managerLogin ? "manager" : user.role,
-    );
+    sessionStorage.setItem("pulseworkRole", accountRole);
 
     console.log("Login successful");
 
-    // COMMON DASHBOARD FOR EVERYONE
-    navigate("/dashboard");
+    // NAVIGATE BASED ON SELECTED ROLE
+    if (accountRole === "manager") {
+      navigate("/dashboard");
+    } else {
+      navigate("/employee-dashboard");
+    }
   };
 
   return (
@@ -299,6 +332,69 @@ export default function Auth() {
                   : "Sign in to continue to PulseWork AI"}
               </p>
             </div>
+
+            {/* LOGIN ROLE SELECTION */}
+            {
+              <div className="grid grid-cols-2 gap-3 mb-6">
+                {/* EMPLOYEE OPTION */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRole("employee");
+                    setMessage("");
+                  }}
+                  aria-pressed={selectedRole === "employee"}
+                  className={`p-4 rounded-2xl border-2 text-left transition-all duration-300 ${
+                    selectedRole === "employee"
+                      ? "border-[#777a3e] bg-[#eeecd9] shadow-md -translate-y-1"
+                      : "border-[#dedacb] bg-white/40 hover:border-[#aaa45f]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-3">
+                    <UserRound size={23} className="text-[#626632]" />
+                    {selectedRole === "employee" && (
+                      <Check size={17} className="text-[#626632]" />
+                    )}
+                  </div>
+
+                  <h3 className="font-semibold text-sm text-[#34351f]">
+                    Employee
+                  </h3>
+                  <p className="text-[10px] text-[#777568] mt-1">
+                    Manage tasks and projects
+                  </p>
+                </button>
+
+                {/* MANAGER OPTION */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRole("manager");
+                    setMessage("");
+                  }}
+                  aria-pressed={selectedRole === "manager"}
+                  className={`p-4 rounded-2xl border-2 text-left transition-all duration-300 ${
+                    selectedRole === "manager"
+                      ? "border-[#777a3e] bg-[#eeecd9] shadow-md -translate-y-1"
+                      : "border-[#dedacb] bg-white/40 hover:border-[#aaa45f]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-3">
+                    <BriefcaseBusiness size={23} className="text-[#626632]" />
+                    {selectedRole === "manager" && (
+                      <Check size={17} className="text-[#626632]" />
+                    )}
+                  </div>
+
+                  <h3 className="font-semibold text-sm text-[#34351f]">
+                    Manager
+                  </h3>
+                  <p className="text-[10px] text-[#777568] mt-1">
+                    Manage workspace
+                  </p>
+                </button>
+              </div>
+            }
 
             <form onSubmit={handleSubmit(onSubmit)}>
               {/* Name */}
