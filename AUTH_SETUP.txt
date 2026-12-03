@@ -1,0 +1,30 @@
+PulseWork AI - JWT HttpOnly Cookie Setup
+
+1. Open server/.env (keep your existing MongoDB Atlas and Cloudinary settings).
+2. Add these lines. Generate a fresh secret in PowerShell using the command below.
+
+   JWT_SECRET=<paste the generated secret here>
+   JWT_EXPIRES_IN=1d
+   NODE_ENV=development
+
+PowerShell command to generate a strong JWT secret:
+   node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+
+3. Keep CLIENT_URL=http://localhost:5173 in server/.env for local development.
+4. Start the backend from the project folder:
+   cd server
+   npm install
+   npm run dev
+5. In another terminal, start the frontend from the project folder:
+   npm install
+   npm run dev
+
+Security behavior:
+- Registration hashes passwords with bcryptjs (12 salt rounds) before MongoDB insert.
+- Login checks the hash with bcrypt.compare.
+- The JWT is set only in the HttpOnly pulsework_token cookie. No JWT is returned in JSON.
+- Browser API calls include credentials so the cookie is sent automatically.
+- Manager-only APIs and task ownership/status permissions are enforced by the backend.
+- Existing plaintext passwords will not authenticate with bcrypt; reset those accounts' passwords.
+
+For production, set NODE_ENV=production and configure HTTPS. The cookie then uses Secure and SameSite=None.

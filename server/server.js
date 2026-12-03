@@ -11,6 +11,7 @@ import userRoutes from "./routes/userRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import employeeRoutes from "./routes/employeeRoutes.js";
+import aiRoutes from "./routes/aiRoutes.js";
 
 const app = express();
 
@@ -38,6 +39,7 @@ app.use("/api/users", userRoutes);
 app.use("/api/uploads", uploadRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/employees", employeeRoutes);
+app.use("/api/ai", aiRoutes);
 
 // Start server
 async function startServer() {

@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 
 import "./Dashboard.css";
+import GeminiAssistant from "../components/GeminiAssistant";
 
 // Set VITE_API_URL in the frontend .env if your backend is hosted elsewhere.
 const API_BASE_URL = (
@@ -1792,6 +1793,8 @@ export default function EmployeeDashboard() {
           </div>
         </div>
       )}
+
+      <GeminiAssistant />
 
       {/* TOAST */}
       {toast && (

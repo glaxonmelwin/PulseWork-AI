@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 
 import "./Dashboard.css";
+import GeminiAssistant from "../components/GeminiAssistant";
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
 
@@ -1370,6 +1371,8 @@ export default function ManagerDashboard() {
           </div>
         </div>
       )}
+
+      <GeminiAssistant />
 
       {/* TOAST */}
       {toast && (
