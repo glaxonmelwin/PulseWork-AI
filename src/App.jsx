@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
-import EmployeeDashboard from "./pages/EmployeeDashboard";
+import EmployeeDashboard from "./pages/employeeDashboard";
 import Home from "./pages/Home";
 import Auth from "./pages/Auth";
 import ManagerDashboard from "./pages/ManagerDashboard";

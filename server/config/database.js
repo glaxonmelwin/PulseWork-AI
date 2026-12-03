@@ -1,32 +1,29 @@
 import mongoose from "mongoose";
-import { MongoClient, GridFSBucket } from "mongodb";
+import { GridFSBucket } from "mongodb";
 
 let gridFSBucket;
-let mongoClient;
 
 export async function connectDatabase() {
   try {
     const uri = process.env.MONGODB_URI;
 
     if (!uri) {
-      throw new Error("MONGODB_URI not found");
+      throw new Error("MONGODB_URI not found in environment variables");
     }
 
     await mongoose.connect(uri);
 
-    mongoClient = new MongoClient(uri);
-    await mongoClient.connect();
-
-    const database = mongoClient.db();
+    const database = mongoose.connection.db;
 
     gridFSBucket = new GridFSBucket(database, {
       bucketName: "uploads",
     });
 
-    console.log("MongoDB connected successfully!");
+    console.log("MongoDB Atlas connected successfully!");
+    console.log("Database:", database.databaseName);
     console.log("GridFS upload storage initialized!");
   } catch (error) {
-    console.error("Database connection error:", error.message);
+    console.error("Database connection error:", error);
     throw error;
   }
 }

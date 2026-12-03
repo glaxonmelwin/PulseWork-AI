@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   LayoutDashboard,
@@ -36,57 +36,18 @@ import {
 
 import "./Dashboard.css";
 
-const employees = [
-  "Alex Morgan",
-  "Taylor Smith",
-  "Casey Wilson",
-  "Riley Johnson",
-  "Jordan Lee",
-  "Morgan Davis",
-];
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
 
-const initialTasks = [
-  {
-    id: 1,
-    title: "Security Audit",
-    description: "Review application security and identify vulnerabilities.",
-    assignedTo: "Alex Morgan",
-    priority: "High",
-    status: "In Progress",
-    dueDate: "2026-12-02",
-    createdAt: "2026-11-27",
-  },
-  {
-    id: 2,
-    title: "API Documentation",
-    description: "Prepare API documentation for the development team.",
-    assignedTo: "Taylor Smith",
-    priority: "Medium",
-    status: "Pending",
-    dueDate: "2026-12-04",
-    createdAt: "2026-11-27",
-  },
-  {
-    id: 3,
-    title: "Database Optimization",
-    description: "Improve database query performance.",
-    assignedTo: "Casey Wilson",
-    priority: "High",
-    status: "Completed",
-    dueDate: "2026-11-25",
-    createdAt: "2026-11-24",
-  },
-  {
-    id: 4,
-    title: "UI Testing",
-    description: "Test responsive layouts and user interactions.",
-    assignedTo: "Riley Johnson",
-    priority: "Low",
-    status: "In Progress",
-    dueDate: "2026-12-06",
-    createdAt: "2026-11-27",
-  },
-];
+async function readApiResponse(response, fallbackMessage) {
+  const raw = await response.text();
+  let data = {};
+  if (raw) {
+    try { data = JSON.parse(raw); }
+    catch { throw new Error("The server returned an invalid response. Check the backend terminal."); }
+  }
+  if (!response.ok) throw new Error(data.message || data.error || fallbackMessage);
+  return data;
+}
 
 const navItems = [
   { name: "Overview", icon: LayoutDashboard },
@@ -106,10 +67,12 @@ const emptyForm = {
 };
 
 export default function ManagerDashboard() {
-  const [tasks, setTasks] = useState(() => {
-    const saved = localStorage.getItem("pulseworkTasks");
-    return saved ? JSON.parse(saved) : initialTasks;
-  });
+  const [tasks, setTasks] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isLoadingTasks, setIsLoadingTasks] = useState(true);
+  const [selectedAttachment, setSelectedAttachment] = useState(null);
+  const [isSavingTask, setIsSavingTask] = useState(false);
 
   const [activePage, setActivePage] = useState("Overview");
   const [search, setSearch] = useState("");
@@ -130,10 +93,40 @@ export default function ManagerDashboard() {
     .replace(/[._-]/g, " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
 
-  const saveTasks = (updatedTasks) => {
-    setTasks(updatedTasks);
-    localStorage.setItem("pulseworkTasks", JSON.stringify(updatedTasks));
+  const normalizeTask = (task) => ({
+    ...task,
+    id: task._id || task.id,
+    assignedToId: task.assignedTo?._id || task.assignedTo,
+    assignedTo: task.assignedTo?.name || task.assignedTo || "",
+    createdById: task.createdBy?._id || task.createdBy,
+    dueDate: task.dueDate ? new Date(task.dueDate).toISOString().slice(0, 10) : "",
+    attachment: task.attachment?.id ? task.attachment : null,
+  });
+
+  const loadDashboardData = async () => {
+    try {
+      const usersResponse = await fetch(`${API_BASE_URL}/api/users/all`);
+      const usersResult = await readApiResponse(usersResponse, "Could not load employees.");
+      const userList = Array.isArray(usersResult) ? usersResult : usersResult.users || [];
+      setEmployees(userList.filter((user) => user.role === "employee"));
+
+      const manager = userList.find((user) => user.email?.toLowerCase() === userEmail.toLowerCase());
+      if (!manager) throw new Error("Manager account was not found in MongoDB. Please log in with a registered manager account.");
+      setCurrentUser(manager);
+
+      const tasksResponse = await fetch(`${API_BASE_URL}/api/tasks?role=manager`);
+      const tasksResult = await readApiResponse(tasksResponse, "Could not load tasks.");
+      const taskList = Array.isArray(tasksResult) ? tasksResult : tasksResult.tasks || [];
+      setTasks(taskList.map(normalizeTask));
+    } catch (error) {
+      console.error("Manager dashboard loading error:", error);
+      showToast(error.message || "Could not load dashboard data.");
+    } finally {
+      setIsLoadingTasks(false);
+    }
   };
+
+  useEffect(() => { loadDashboardData(); }, []);
 
   const showToast = (message) => {
     setToast(message);
@@ -176,6 +169,7 @@ export default function ManagerDashboard() {
   const openCreateModal = () => {
     setEditingTask(null);
     setForm(emptyForm);
+    setSelectedAttachment(null);
     setShowModal(true);
   };
 
@@ -184,54 +178,103 @@ export default function ManagerDashboard() {
     setForm({
       title: task.title || "",
       description: task.description || "",
-      assignedTo: task.assignedTo || "",
+      assignedTo: task.assignedToId || "",
       priority: task.priority || "Medium",
       status: task.status || "Pending",
       dueDate: task.dueDate || "",
     });
+    setSelectedAttachment(task.attachment || null);
     setShowModal(true);
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-
     if (!form.title.trim() || !form.assignedTo || !form.dueDate) {
       showToast("Please complete all required fields.");
       return;
     }
-
-    if (editingTask) {
-      const updated = tasks.map((task) =>
-        task.id === editingTask.id ? { ...task, ...form } : task,
-      );
-      saveTasks(updated);
-      showToast("Task updated successfully!");
-    } else {
-      const newTask = {
-        ...form,
-        id: Date.now(),
-        createdAt: new Date().toISOString().slice(0, 10),
-      };
-      saveTasks([newTask, ...tasks]);
-      showToast("New task created successfully!");
+    if (!currentUser?._id) {
+      showToast("Your manager account could not be identified in MongoDB.");
+      return;
     }
+    if (isSavingTask) return;
+    setIsSavingTask(true);
 
-    setShowModal(false);
-    setEditingTask(null);
-    setForm(emptyForm);
+    try {
+      let attachmentData = editingTask?.attachment || null;
+      if (typeof File !== "undefined" && selectedAttachment instanceof File) {
+        const uploadForm = new FormData();
+        uploadForm.append("file", selectedAttachment);
+        const uploadResponse = await fetch(`${API_BASE_URL}/api/uploads`, { method: "POST", body: uploadForm });
+        const uploadResult = await readApiResponse(uploadResponse, "File upload failed.");
+        const uploadedFile = uploadResult.file || uploadResult.upload;
+        if (!uploadedFile?._id) throw new Error("Cloudinary upload did not return a saved file record.");
+        attachmentData = {
+          id: uploadedFile._id,
+          name: uploadedFile.originalName || selectedAttachment.name,
+          type: uploadedFile.mimeType || selectedAttachment.type,
+          size: uploadedFile.size ?? selectedAttachment.size,
+        };
+      }
+
+      const taskData = {
+        title: form.title.trim(),
+        description: form.description.trim(),
+        assignedTo: form.assignedTo,
+        createdBy: editingTask?.createdById || currentUser._id,
+        priority: form.priority,
+        status: form.status,
+        dueDate: form.dueDate || null,
+        attachment: attachmentData,
+      };
+      const url = editingTask ? `${API_BASE_URL}/api/tasks/${editingTask.id}` : `${API_BASE_URL}/api/tasks`;
+      const response = await fetch(url, {
+        method: editingTask ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(taskData),
+      });
+      await readApiResponse(response, "Could not save task.");
+      await loadDashboardData();
+      showToast(editingTask ? "Task updated successfully!" : "New task created successfully!");
+      setShowModal(false);
+      setEditingTask(null);
+      setForm(emptyForm);
+      setSelectedAttachment(null);
+    } catch (error) {
+      console.error("Task submission error:", error);
+      showToast(error.message || "Could not save the task.");
+    } finally {
+      setIsSavingTask(false);
+    }
   };
 
-  const deleteTask = (id) => {
+  const deleteTask = async (id) => {
     if (!window.confirm("Are you sure you want to delete this task?")) return;
-    saveTasks(tasks.filter((task) => task.id !== id));
-    showToast("Task deleted successfully.");
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/tasks/${id}`, { method: "DELETE" });
+      await readApiResponse(response, "Could not delete task.");
+      await loadDashboardData();
+      showToast("Task deleted successfully.");
+    } catch (error) {
+      console.error("Delete task error:", error);
+      showToast(error.message || "Could not delete task.");
+    }
   };
 
-  const updateStatus = (id, status) => {
-    saveTasks(
-      tasks.map((task) => (task.id === id ? { ...task, status } : task)),
-    );
-    showToast("Task status updated.");
+  const updateStatus = async (id, status) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/tasks/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      await readApiResponse(response, "Could not update task status.");
+      await loadDashboardData();
+      showToast("Task status updated.");
+    } catch (error) {
+      console.error("Status update error:", error);
+      showToast(error.message || "Could not update task status.");
+    }
   };
 
   const logout = () => {
@@ -796,21 +839,21 @@ export default function ManagerDashboard() {
 
                   {employees.slice(0, 4).map((employee, index) => {
                     const assigned = tasks.filter(
-                      (t) => t.assignedTo === employee,
+                      (t) => t.assignedToId === employee._id,
                     );
                     const finished = assigned.filter(
                       (t) => t.status === "Completed",
                     ).length;
                     return (
-                      <div className="team-member" key={employee}>
+                      <div className="team-member" key={employee._id}>
                         <div className={`team-avatar avatar-${index + 1}`}>
-                          {employee
+                          {employee.name
                             .split(" ")
                             .map((n) => n[0])
                             .join("")}
                         </div>
                         <div className="team-member-info">
-                          <h4>{employee}</h4>
+                          <h4>{employee.name}</h4>
                           <p>{assigned.length} assigned tasks</p>
                         </div>
                         <span>
@@ -836,22 +879,22 @@ export default function ManagerDashboard() {
               <div className="employee-grid">
                 {employees.map((employee, index) => {
                   const assigned = tasks.filter(
-                    (t) => t.assignedTo === employee,
+                    (t) => t.assignedToId === employee._id,
                   );
                   return (
-                    <div className="employee-card" key={employee}>
+                    <div className="employee-card" key={employee._id}>
                       <div className={`team-avatar avatar-${index + 1}`}>
-                        {employee
+                        {employee.name
                           .split(" ")
                           .map((n) => n[0])
                           .join("")}
                       </div>
-                      <h3>{employee}</h3>
+                      <h3>{employee.name}</h3>
                       <p>Team Member</p>
                       <div>{assigned.length} assigned tasks</div>
                       <button
                         onClick={() => {
-                          setSearch(employee);
+                          setSearch(employee.name);
                           setActivePage("My Tasks");
                         }}
                       >
@@ -1254,7 +1297,9 @@ export default function ManagerDashboard() {
                   >
                     <option value="">Select employee</option>
                     {employees.map((employee) => (
-                      <option key={employee}>{employee}</option>
+                      <option key={employee._id} value={employee._id}>
+                        {employee.name} ({employee.email})
+                      </option>
                     ))}
                   </select>
                 </div>
@@ -1302,13 +1347,23 @@ export default function ManagerDashboard() {
                 </div>
               </div>
 
+              <label>Attachment</label>
+              <input
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv"
+                onChange={(e) => setSelectedAttachment(e.target.files?.[0] || null)}
+              />
+              {selectedAttachment && (
+                <p className="text-sm mt-1">{selectedAttachment.name || selectedAttachment.originalName}</p>
+              )}
+
               <div className="modal-actions">
                 <button type="button" onClick={() => setShowModal(false)}>
                   Cancel
                 </button>
-                <button type="submit">
+                <button type="submit" disabled={isSavingTask}>
                   {editingTask ? <Check size={17} /> : <Plus size={17} />}
-                  {editingTask ? "Save Changes" : "Create Task"}
+                  {isSavingTask ? "Saving..." : editingTask ? "Save Changes" : "Create Task"}
                 </button>
               </div>
             </form>

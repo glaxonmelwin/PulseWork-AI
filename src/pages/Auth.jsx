@@ -142,36 +142,21 @@ export default function Auth() {
     // LOGIN
     // =========================
 
-    const users = JSON.parse(localStorage.getItem("pulseworkUsers") || "[]");
-
     const email = data.email.trim().toLowerCase();
 
-    const user = users.find(
-      (item) =>
-        item.email.toLowerCase() === email && item.password === data.password,
-    );
+    try {
+      const response = await fetch("http://localhost:5000/api/users/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password: data.password, role: selectedRole }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setMessage(result.message || "Invalid email or password.");
+        return;
+      }
 
-    // MANAGER DEMO LOGIN
-    const managerLogin =
-      email === "manager@demo.com" && data.password === "Manager@123";
-
-    if (!user && !managerLogin) {
-      setMessage("Invalid email or password.");
-      return;
-    }
-
-    // GET THE ROLE CONNECTED TO THE ACCOUNT
-    // Older registered accounts without a role are treated as employees.
-    const accountRole = managerLogin ? "manager" : user.role || "employee";
-
-    // CHECK WHETHER THE SELECTED ROLE MATCHES THE ACCOUNT ROLE
-    if (accountRole !== selectedRole) {
-      setMessage(
-        `This account is registered as ${accountRole}. Please select ${accountRole} to continue.`,
-      );
-      return;
-    }
-
+      const accountRole = result.user.role;
     // SAVE LOGIN INFORMATION
     sessionStorage.setItem("pulseworkLoggedIn", "true");
     sessionStorage.setItem("pulseworkUser", email);
@@ -184,6 +169,10 @@ export default function Auth() {
       navigate("/dashboard");
     } else {
       navigate("/employee-dashboard");
+    }
+    } catch (error) {
+      console.error("Login error:", error);
+      setMessage("Cannot connect to the backend. Please try again.");
     }
   };
 

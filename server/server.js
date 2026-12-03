@@ -3,23 +3,26 @@ import cors from "cors";
 import express from "express";
 import fs from "fs";
 import path from "path";
+import process from "node:process";
+
 import { connectDatabase } from "./config/database.js";
 import healthRouter from "./routes/health.js";
 import userRoutes from "./routes/userRoutes.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
+import taskRoutes from "./routes/taskRoutes.js";
+import employeeRoutes from "./routes/employeeRoutes.js";
 
 const app = express();
-// Automatically create upload folders
-// Automatically create uploads folder
-const uploadFolder = path.join(process.cwd(), "uploads");
 
+// Create uploads folder automatically
+const uploadFolder = path.join(process.cwd(), "uploads");
 fs.mkdirSync(uploadFolder, { recursive: true });
 
 console.log("Uploads folder created successfully!");
 
-console.log("Upload folders created successfully!");
 const port = Number(process.env.PORT) || 5000;
 
+// Middleware
 app.use(
   cors({
     origin: process.env.CLIENT_URL || "http://localhost:5173",
@@ -33,7 +36,10 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/api/health", healthRouter);
 app.use("/api/users", userRoutes);
 app.use("/api/uploads", uploadRoutes);
+app.use("/api/tasks", taskRoutes);
+app.use("/api/employees", employeeRoutes);
 
+// Start server
 async function startServer() {
   await connectDatabase();
 

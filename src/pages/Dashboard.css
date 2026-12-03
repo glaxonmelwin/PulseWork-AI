@@ -1950,3 +1950,10 @@
     gap: 9px;
   }
 }
+.attachment-help {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8b90a0;
+  font-weight: 400;
+}
