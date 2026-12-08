@@ -1,0 +1,3 @@
+import mongoose from 'mongoose';
+const schema=new mongoose.Schema({name:{type:String,required:true},email:{type:String,unique:true,required:true,lowercase:true},password:{type:String,select:false,required:true},role:{type:String,enum:['manager','employee'],default:'employee'},workspace:{type:String,default:'default',index:true},phone:String,address:String,dob:String,experience:String,qualification:String,department:String,designation:String,skills:String,emergencyContact:String,failed:{type:Number,default:0,select:false},lockedUntil:{type:Date,select:false}},{timestamps:true});
+export default mongoose.model('User',schema);
