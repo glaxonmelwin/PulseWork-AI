@@ -1,8 +1,9 @@
-import {z} from "zod";
+import { z } from "zod";
 import express from "express";
 import { GoogleGenAI } from "@google/genai";
 import { aiRateLimit } from "../middleware/aiRateLimit.js";
 import { sanitizeAIInput, sanitizeAIOutput } from "../utils/aiSanitizer.js";
+import logger from "../config/logger.js";
 
 const router = express.Router();
 
@@ -23,7 +24,10 @@ router.post("/chat", aiRateLimit, async (req, res) => {
     }
 
     // Sanitize user input
-    const message = sanitizeAIInput(z.object({message:z.string().min(1).max(8000)}).parse(req.body).message);
+    const message = sanitizeAIInput(
+      z.object({ message: z.string().min(1).max(8000) }).parse(req.body)
+        .message,
+    );
 
     const previousInteractionId = undefined;
     if (!message) {
@@ -73,8 +77,7 @@ router.post("/chat", aiRateLimit, async (req, res) => {
     const status = Number(error?.status || error?.code);
 
     return res.status(status === 429 ? 429 : 502).json({
-      message:
-        "Gemini could not process the request. Please try again.",
+      message: "Gemini could not process the request. Please try again.",
     });
   }
 });
