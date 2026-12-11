@@ -1,0 +1,237 @@
+name: PulseWork AI - CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulsework-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # =====================================
+  # FRONTEND BUILD
+  # =====================================
+
+  frontend-build:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: PulseWork-AI
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: Build React Application
+        env:
+          VITE_API_URL: https://pulsework-ai-4jxu.onrender.com
+        run: npm run build
+
+      - name: Upload Frontend Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: PulseWork-AI/dist
+
+  # =====================================
+  # BACKEND AUTOMATED TESTING
+  # =====================================
+
+  backend-tests:
+    name: Backend Automated Tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: PulseWork-AI/server
+
+    env:
+      NODE_ENV: test
+      PORT: 5000
+      CLIENT_URL: http://localhost:5173
+
+      MONGODB_URI: ${{ secrets.TEST_MONGODB_URI }}
+      JWT_SECRET: ${{ secrets.TEST_JWT_SECRET }}
+
+      MANAGER_REGISTRATION_CODE: ${{ secrets.TEST_MANAGER_CODE }}
+
+      TEST_MANAGER_EMAIL: ${{ secrets.TEST_MANAGER_EMAIL }}
+      TEST_MANAGER_PASSWORD: ${{ secrets.TEST_MANAGER_PASSWORD }}
+
+      TEST_EMPLOYEE_EMAIL: ${{ secrets.TEST_EMPLOYEE_EMAIL }}
+      TEST_EMPLOYEE_PASSWORD: ${{ secrets.TEST_EMPLOYEE_PASSWORD }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install Backend Dependencies
+        run: npm ci
+
+      - name: Validate Test Configuration
+        run: |
+          node -e '
+            const keys = [
+              "MONGODB_URI",
+              "JWT_SECRET",
+              "TEST_MANAGER_EMAIL",
+              "TEST_MANAGER_PASSWORD",
+              "TEST_EMPLOYEE_EMAIL",
+              "TEST_EMPLOYEE_PASSWORD"
+            ];
+
+            for (const key of keys) {
+              if (!process.env[key]) {
+                console.error("Missing secret:", key);
+                process.exit(1);
+              }
+            }
+          '
+
+      - name: Start Backend Server
+        run: |
+          node server.js > server-output.log 2>&1 &
+          echo $! > server.pid
+
+      - name: Wait for Backend
+        run: |
+          for i in {1..30}; do
+            if curl --fail --silent http://localhost:5000/api/health; then
+              echo "Backend is ready"
+              exit 0
+            fi
+
+            sleep 3
+          done
+
+          echo "Backend startup failed"
+          exit 1
+
+      - name: Run Automated API Tests
+        run: |
+          mkdir -p test-reports
+
+          set -o pipefail
+
+          node --test tests/api.test.js \
+            2>&1 | tee test-reports/api-test-results.txt
+
+      - name: Upload Test Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-report
+          path: PulseWork-AI/server/test-reports/
+          retention-days: 7
+
+      - name: Stop Backend
+        if: always()
+        run: |
+          if [ -f server.pid ]; then
+            kill "$(cat server.pid)" || true
+          fi
+
+  # =====================================
+  # SNYK SECURITY SCANNING
+  # =====================================
+
+  security-scan:
+    name: Snyk Security Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install Frontend Dependencies
+        working-directory: PulseWork-AI
+        run: npm ci
+
+      - name: Install Backend Dependencies
+        working-directory: PulseWork-AI/server
+        run: npm ci
+
+      - name: Install Snyk CLI
+        run: npm install -g snyk
+
+      - name: Scan Frontend Dependencies
+        working-directory: PulseWork-AI
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: snyk test --severity-threshold=high
+
+      - name: Scan Backend Dependencies
+        working-directory: PulseWork-AI/server
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: snyk test --severity-threshold=high
+
+  # =====================================
+  # CONTINUOUS DEPLOYMENT
+  # =====================================
+
+  deploy:
+    name: Production Deployment
+    runs-on: ubuntu-latest
+
+    needs:
+      - frontend-build
+      - backend-tests
+      - security-scan
+
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
+    environment: production
+
+    steps:
+      - name: Trigger Render Deployment
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          curl --fail --silent --show-error \
+            --request POST "$RENDER_DEPLOY_HOOK"
+
+      - name: Trigger Vercel Deployment
+        env:
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          curl --fail --silent --show-error \
+            --request POST "$VERCEL_DEPLOY_HOOK"
+
+      - name: Deployment Summary
+        run: |
+          echo "## PulseWork AI Deployment" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Frontend build passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Backend tests passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Security scan passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Render deployment requested" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Vercel deployment requested" >> "$GITHUB_STEP_SUMMARY"
